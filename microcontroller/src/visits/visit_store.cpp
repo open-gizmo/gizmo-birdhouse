@@ -179,18 +179,22 @@ namespace {
 			uint32_t id = 0;
 			uint32_t timestamp = 0;
 			snprintf(path, sizeof(path), "%s/%s", deletedFolder, name);
+			if (strcmp(path, DELETED_THUMBNAILS_FOLDER) == 0) {
+				return true; // Still there when the card refused to remove a small picture
+			}
 			if (isFolder || !parseVisitFileName(name, id, timestamp)) {
 				snprintf(keptPath, sizeof(keptPath), "%s/%s", newFolder, name);
 				SD_MMC.rename(path, keptPath);
 				return true;
 			}
 
-			// Remove a visit file, unless the limit is reached
+			// Remove a visit file, unless the limit is reached (a file the card refuses to remove, like a read-only one, doesn't count, or a few of them would hide the others)
 			if (remainingCount == 0) {
 				return false;
 			}
-			SD_MMC.remove(path);
-			remainingCount--;
+			if (SD_MMC.remove(path)) {
+				remainingCount--;
+			}
 			return true;
 		});
 
@@ -353,7 +357,8 @@ bool purgeDeletedVisits() {
 
 	// Remove the small pictures, then the photos, up to the limit (the new visits are in another folder, so the store isn't held meanwhile)
 	size_t remainingCount = PURGE_BATCH_SIZE;
-	if (purgeFolder(DELETED_THUMBNAILS_FOLDER, THUMBNAILS_FOLDER, remainingCount) && purgeFolder(DELETED_VISITS_FOLDER, VISITS_FOLDER, remainingCount)) {
+	purgeFolder(DELETED_THUMBNAILS_FOLDER, THUMBNAILS_FOLDER, remainingCount);
+	if (remainingCount > 0 && purgeFolder(DELETED_VISITS_FOLDER, VISITS_FOLDER, remainingCount)) {
 		hasDeletedVisits = false;
 		printLogln("Deleted visits removed from the card");
 		return false;

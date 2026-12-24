@@ -224,10 +224,17 @@ describe('loadVisits', () => {
 
     // A visit deleted from another phone used to fail with an error, and to stay in the list
     it('takes out a visit that is already gone', async () => {
+        visits = makeVisits(VISITS_PAGE_SIZE * 2 + 5);
         await loadVisits();
-        visits = visits.filter(visit => visit.id !== 3);
-        await removeVisit(3);
-        expect(useGlobalStore().value.visits.map(visit => visit.id)).toEqual([2, 1]);
+        await loadVisits({ more: true });
+        visits = visits.filter(visit => visit.id !== 10);
+
+        // Read the new count, then delete the visit still shown
+        await loadVisits();
+        await removeVisit(10);
+        const globalStore = useGlobalStore();
+        expect(globalStore.value.visits.some(visit => visit.id === 10)).toBe(false);
+        expect(globalStore.value.visitTotal).toBe(visits.length);
     });
 
     // Deleting every visit shown used to say "No visits yet", with more of them on the card

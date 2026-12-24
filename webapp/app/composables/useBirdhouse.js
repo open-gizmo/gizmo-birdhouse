@@ -85,12 +85,14 @@ export const loadVisits = async ({ more = false } = {}) => {
 // Remove a visit, and take it out of the list
 export const removeVisit = async id => {
     const globalStore = useGlobalStore();
+    let isAlreadyGone = false; // Deleted from another phone, or to make room
 
-    // Delete it from the card (a visit that's already gone, deleted from another phone or to make room, leaves the list all the same)
+    // Delete it from the card (a visit that's already gone leaves the list all the same)
     try {
         await deleteVisit(id);
     } catch (error) {
         if (error?.response?._data?.errorId !== 'visit_not_found') throw error;
+        isAlreadyGone = true;
     }
 
     // Take it out of the list and of the status
@@ -101,9 +103,10 @@ export const removeVisit = async id => {
         globalStore.value.status.lastVisit = globalStore.value.visits[0] ?? null;
     }
 
-    // Read the next ones when the last visit shown is gone but there are more on the card (the visit is deleted by now, so a failure only offers to read them again)
-    if (globalStore.value.visits.length === 0 && globalStore.value.hasMoreVisits) {
-        globalStore.value.visitsLoaded = false;
+    // Read the visits again when none is left to show but there are more on the card, or when the card changed without this app (its count may be another). The visit is deleted by now, so a failure isn't one to show: an empty page offers to try again
+    const isPageEmpty = globalStore.value.visits.length === 0 && globalStore.value.hasMoreVisits;
+    if (isPageEmpty) globalStore.value.visitsLoaded = false;
+    if (isPageEmpty || isAlreadyGone) {
         await loadVisits().catch(() => {});
     }
 };
