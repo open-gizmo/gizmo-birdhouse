@@ -85,6 +85,29 @@ void test_a_change_of_light_is_not_motion() {
 	TEST_ASSERT_FALSE(detector.update(frame, WIDTH, HEIGHT, THRESHOLDS).isMotion);
 }
 
+// A bird close to the camera fills half the picture: taking out the average change hid it, since it split the difference between the bird and the background, and neither changed enough
+void test_a_bird_that_fills_half_the_picture_is_motion() {
+	const uint8_t birdBrightness[] = { 45, 60, 155 };
+	for (uint8_t brightness : birdBrightness) {
+		for (uint8_t coveredRows = 9; coveredRows <= 24; coveredRows += 3) {
+			detector.reset();
+			learnStillFrame(100);
+			memset(frame, brightness, static_cast<size_t>(coveredRows) * WIDTH); // From 30% to 80% of the picture
+			TEST_ASSERT_TRUE(detector.update(frame, WIDTH, HEIGHT, THRESHOLDS).isMotion);
+		}
+	}
+}
+
+// The light changing doesn't hide a bird coming in at the same moment, or make up one
+void test_a_change_of_light_doesnt_hide_a_bird() {
+	learnStillFrame(100);
+	fillFrame(160);
+	paintSquare(10, 10, 12, 80); // 144 of 1200 pixels: 12%
+	const MotionResult result = detector.update(frame, WIDTH, HEIGHT, THRESHOLDS);
+	TEST_ASSERT_TRUE(result.isMotion);
+	TEST_ASSERT_EQUAL_UINT8(12, result.changedPercent);
+}
+
 // Nothing is reported while the background is being learned, even if the frames change
 void test_nothing_is_reported_while_warming_up() {
 	for (uint8_t index = 0; index < MOTION_WARMUP_FRAMES; index++) {
@@ -141,6 +164,8 @@ int main() {
 	RUN_TEST(test_a_small_change_is_not_motion);
 	RUN_TEST(test_a_higher_sensitivity_sees_small_changes);
 	RUN_TEST(test_a_change_of_light_is_not_motion);
+	RUN_TEST(test_a_bird_that_fills_half_the_picture_is_motion);
+	RUN_TEST(test_a_change_of_light_doesnt_hide_a_bird);
 	RUN_TEST(test_nothing_is_reported_while_warming_up);
 	RUN_TEST(test_a_bird_that_stays_blends_in);
 	RUN_TEST(test_a_new_frame_size_starts_over);

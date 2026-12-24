@@ -14,7 +14,7 @@ Gizmo Birdhouse turns an AI Thinker ESP32-CAM inside a 3D-printed birdhouse into
 - `src/main.cpp`: the entry point; starts logging, the camera, the settings, the card, Wi-Fi, the clock, the web server and the detection.
 - `src/camera`: starts the OV2640 and takes snapshots (`camera.*`), with the resolutions and the request options kept hardware-free in `capture_options.*`. The pins are in `camera_pins.h`. One snapshot is held at a time, shared by the web server and the detection task.
 - `src/detection`: the task that watches the camera (`detection.*`): a QVGA frame every 700 ms, decoded at 1/8 into 40 x 30 grayscale pixels and compared with a background by the hardware-free `motion_detector.*`. On motion, it keeps the frame as the small picture of the visit and takes the photo.
-- `src/visits`: the visits on the microSD card (`visit_store.*`, in 1-bit mode so GPIO4 stays the flash LED), with the file names (`visit_files.*`) and the list kept in memory (`visit_index.*`) hardware-free.
+- `src/visits`: the visits on the microSD card (`visit_store.*`, in 1-bit mode so GPIO4 stays the flash LED), with the file names (`visit_files.*`), the list kept in memory (`visit_index.*`) and the choice of the visits that make room for a new one (`visit_room.*`) hardware-free.
 - `src/config`: the project name and web server, and the settings of the detection (`birdhouse_settings.*`, hardware-free: defaults, thresholds, JSON).
 - `src/storage`: saves the settings with `Preferences` (`storage.*`), with the visit counter in a namespace of its own (gizmo-common saves the Wi-Fi).
 - `src/clock`: the time from NTP, so the visits have a date.
@@ -27,7 +27,7 @@ Gizmo Birdhouse turns an AI Thinker ESP32-CAM inside a 3D-printed birdhouse into
 
 1. Keep the split between firmware and web app clear: no device logic in the web app, no front-end behavior in the firmware.
 2. Keep the module boundaries of `microcontroller/src/`: extend the right module instead of adding logic to `main.cpp`.
-3. Keep hardware-free logic (`camera/capture_options.*`, `detection/motion_detector.*`, `visits/visit_files.*`, `visits/visit_index.*`, `config/birdhouse_settings.*`, and everything in `guide/`) free of hardware headers, and test it with `pio test -e native`.
+3. Keep hardware-free logic (`camera/capture_options.*`, `detection/motion_detector.*`, `visits/visit_files.*`, `visits/visit_index.*`, `visits/visit_room.*`, `config/birdhouse_settings.*`, and everything in `guide/`) free of hardware headers, and test it with `pio test -e native`.
 4. ArduinoJson 7 keeps a pointer to a `const char *` instead of copying it: copy any text that isn't a literal (`JsonString(text, JsonString::Copied)`).
 5. When a route, payload or validation rule changes, update the firmware handlers, the mock device in `webapp/server/` and the web app together, and translate every new error ID.
 6. Never read GPIO0 as a button: on the ESP32-CAM it is the clock of the camera. The microSD card stays in 1-bit mode: the 4-bit mode takes GPIO4, the flash LED.

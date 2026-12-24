@@ -22,16 +22,15 @@ namespace {
 		const StorageStatus storageStatus = getStorageStatus();
 		JsonObject storage = data["storage"].to<JsonObject>();
 		storage["available"] = storageStatus.isAvailable;
+		storage["saveFailed"] = storageStatus.hasSaveFailed;
 		storage["totalBytes"] = storageStatus.totalBytes;
 		storage["usedBytes"] = storageStatus.usedBytes;
 
 		// Add the visits: how many, and the newest one
 		data["visitCount"] = storageStatus.visitCount;
 		VisitEntry newest;
-		size_t count = 0;
-		size_t total = 0;
-		copyVisitPage(0, 1, &newest, count, total);
-		if (count > 0) {
+		const VisitPage page = copyVisitPage(0, 0, 1, &newest);
+		if (page.count > 0) {
 			writeVisitToJson(data["lastVisit"].to<JsonObject>(), newest);
 		} else {
 			data["lastVisit"] = nullptr;

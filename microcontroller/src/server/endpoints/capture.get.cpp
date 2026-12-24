@@ -82,7 +82,7 @@ void setupCaptureGetRoute() {
 		// Take the snapshot
 		camera_fb_t *frame = nullptr;
 		uint32_t captureTimeMs = 0;
-		const SnapshotResult result = takeSnapshot(options, frame, captureTimeMs);
+		const SnapshotResult result = takeSnapshot(SnapshotUser::WebServer, options, frame, captureTimeMs);
 		if (result != SnapshotResult::Ok) {
 			sendSnapshotError(request, result);
 			return;

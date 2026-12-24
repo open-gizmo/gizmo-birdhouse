@@ -57,16 +57,16 @@ export const getStatus = async () => {
     return readData(response);
 };
 
-// Fetch a page of visits, newest first
-export const getVisits = async ({ offset = 0, limit = 20 } = {}) => {
-    const response = await fetchEsp('/api/visits', { query: { offset, limit } });
+// Fetch a page of visits, newest first (the newest ones, or the ones older than the visit given in before)
+export const getVisits = async ({ before, limit = 20 } = {}) => {
+    const response = await fetchEsp('/api/visits', { query: { before, limit } });
     return readData(response);
 };
 
-// Address of the photo of a visit, or of its small picture, for an <img> (the device sends it from the card; it never changes, so the browser keeps it)
-export const buildVisitPhotoUrl = ({ id, isThumbnail = false }) => {
+// Address of the photo of a visit, or of its small picture, for an <img> (the browser keeps it for a year, so the time or the size of the visit is part of it: another card can have another visit with the same number)
+export const buildVisitPhotoUrl = ({ visit, isThumbnail = false }) => {
     const baseUrl = (useRuntimeConfig().public.espBaseUrl || '').trim().replace(/\/$/, '');
-    return `${baseUrl}/api/visits/photo?id=${id}${isThumbnail ? '&thumbnail=1' : ''}`;
+    return `${baseUrl}/api/visits/photo?id=${visit.id}${isThumbnail ? '&thumbnail=1' : ''}&v=${visit.timestamp || visit.sizeBytes}`;
 };
 
 // Remove a visit from the card

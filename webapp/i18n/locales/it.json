@@ -71,6 +71,8 @@
             "unknownTime": "Visita {id}, ora sconosciuta",
             "noCardTitle": "Nessuna scheda microSD",
             "noCardDescription": "La casetta salva la foto di ogni visita su una scheda microSD. Inseriscine una nello slot dell'ESP32-CAM, poi riavvia il dispositivo.",
+            "saveFailedTitle": "L'ultima foto non è stata salvata",
+            "saveFailedDescription": "La scheda microSD è piena, usurata o bloccata. Provane un'altra, oppure formattala in FAT32 su un computer (le foto verranno eliminate), poi riavvia il dispositivo.",
             "emptyTitle": "Ancora nessuna visita",
             "emptyDescription": "Quando entra un uccellino, la casetta gli scatta una foto e la trovi qui.",
             "listLabel": "Visite, dalla più recente",

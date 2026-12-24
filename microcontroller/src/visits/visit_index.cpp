@@ -39,6 +39,22 @@ bool VisitIndex::add(const VisitEntry &entry) {
 	return true;
 }
 
+// Add a visit read from the card, leaving out the oldest one when it's full
+bool VisitIndex::addNewest(const VisitEntry &entry) {
+	// There is still room
+	if (!isFull()) {
+		return add(entry);
+	}
+
+	// Leave out the oldest one instead of this visit, when this one is newer (a number is in the list once)
+	VisitEntry known;
+	if (entry.id > getOldest().id && !find(entry.id, known)) {
+		remove(getOldest().id);
+		add(entry);
+	}
+	return false;
+}
+
 // Remove a visit
 bool VisitIndex::remove(uint32_t id) {
 	const size_t position = findPosition(id);
@@ -65,9 +81,23 @@ size_t VisitIndex::count() const {
 	return entryCount;
 }
 
+// Number of visits from a number on
+size_t VisitIndex::countFrom(uint32_t id) const {
+	return entryCount - findPosition(id);
+}
+
 // Whether no more visits fit
 bool VisitIndex::isFull() const {
 	return entryCount >= MAX_VISITS;
+}
+
+// Size of the photos of every visit
+uint64_t VisitIndex::getTotalBytes() const {
+	uint64_t totalBytes = 0;
+	for (size_t position = 0; position < entryCount; position++) {
+		totalBytes += entries[position].sizeBytes;
+	}
+	return totalBytes;
 }
 
 // The visit at a position, counted from the newest one
@@ -75,9 +105,9 @@ const VisitEntry &VisitIndex::getNewest(size_t position) const {
 	return entries[entryCount - 1 - position];
 }
 
-// The oldest visit
-const VisitEntry &VisitIndex::getOldest() const {
-	return entries[0];
+// The visit at a position, counted from the oldest one
+const VisitEntry &VisitIndex::getOldest(size_t position) const {
+	return entries[position];
 }
 
 // The number after the newest visit, or after a number already used

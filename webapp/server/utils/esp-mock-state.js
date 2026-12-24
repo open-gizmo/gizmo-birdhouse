@@ -68,7 +68,7 @@ const demoBirdhouse = () => {
         settings: defaultSettings(),
         visits,
         lastVisitId: visits.at(-1).id,
-        storage: { available: true, totalBytes: CARD_TOTAL_BYTES },
+        storage: { available: true, saveFailed: false, totalBytes: CARD_TOTAL_BYTES }, // saveFailed: the card couldn't save the last visit (for tests)
         motionPercent: 1,
         clockSet: true,
         isDeleteAllPending: false // The visits deleted all at once are still being removed (for tests)
@@ -179,6 +179,7 @@ export const buildStatusPayload = state => {
         },
         storage: {
             available: birdhouse.storage.available,
+            saveFailed: birdhouse.storage.saveFailed,
             totalBytes: birdhouse.storage.available ? birdhouse.storage.totalBytes : 0,
             usedBytes: birdhouse.storage.available ? getUsedBytes(birdhouse) : 0
         },
@@ -197,7 +198,11 @@ export const parseWholeNumber = value => {
 
 // Read the page of a visit list request with the rules and errors of the firmware
 export const parseVisitPage = query => {
-    const page = { offset: 0, limit: PAGE_SIZE.default };
+    const page = { before: 0, offset: 0, limit: PAGE_SIZE.default };
+    if (query.before !== undefined) {
+        page.before = parseWholeNumber(query.before);
+        if (!page.before) throw new EspMockError(400, 'invalid_page', 'before must be a visit number');
+    }
     if (query.offset !== undefined) {
         page.offset = parseWholeNumber(query.offset);
         if (page.offset === undefined) throw new EspMockError(400, 'invalid_page', 'offset must be a whole number');
@@ -209,14 +214,15 @@ export const parseVisitPage = query => {
     return page;
 };
 
-// Build a page of visits, newest first, like GET /api/visits of the firmware
-export const buildVisitsPayload = ({ state, offset, limit }) => {
+// Build a page of visits, newest first, like GET /api/visits of the firmware (the offset counts from the visit given in before, when there is one)
+export const buildVisitsPayload = ({ state, before = 0, offset, limit }) => {
     const { birdhouse } = state;
     const visits = birdhouse.storage.available ? [...birdhouse.visits].reverse() : [];
+    const start = offset + (before ? visits.filter(visit => visit.id >= before).length : 0);
     return {
         total: visits.length,
-        offset,
-        visits: visits.slice(offset, offset + limit).map(buildVisitPayload)
+        offset: start,
+        visits: visits.slice(start, start + limit).map(buildVisitPayload)
     };
 };
 

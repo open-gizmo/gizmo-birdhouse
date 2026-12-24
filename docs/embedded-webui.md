@@ -24,7 +24,7 @@ The tool writes:
 - `microcontroller/src/webui/generated_assets.h`
 - `microcontroller/src/webui/generated_assets.cpp`
 
-They are ignored by git: CI and the release workflow generate them before building the firmware.
+They are ignored by git: the release workflow generates them before building the firmware.
 
 ### Firmware Integration
 

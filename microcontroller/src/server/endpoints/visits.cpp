@@ -1,6 +1,5 @@
 #include "../server.h"
 #include <ArduinoJson.h>
-#include <SD_MMC.h>
 #include "../../visits/visit_files.h"
 #include "../../visits/visit_store.h"
 
@@ -35,11 +34,17 @@ namespace {
 	}
 
 	// Read the page of a visit list request (false after sending the error)
-	bool readPage(AsyncWebServerRequest *request, uint32_t &offset, uint32_t &limit) {
+	bool readPage(AsyncWebServerRequest *request, uint32_t &beforeId, uint32_t &offset, uint32_t &limit) {
+		beforeId = 0;
 		offset = 0;
 		limit = PAGE_SIZE_DEFAULT;
+		const char *beforeText = getQueryValue(request, "before");
 		const char *offsetText = getQueryValue(request, "offset");
 		const char *limitText = getQueryValue(request, "limit");
+		if (beforeText != nullptr && !parseVisitId(beforeText, beforeId)) {
+			sendErrorResponse(request, 400, "invalid_page", "before must be a visit number");
+			return false;
+		}
 		if (offsetText != nullptr && !parseWholeNumber(offsetText, offset)) {
 			sendErrorResponse(request, 400, "invalid_page", "offset must be a whole number");
 			return false;
@@ -51,7 +56,7 @@ namespace {
 		return true;
 	}
 
-	// List the visits, newest first (GET /api/visits?offset=0&limit=20)
+	// List the visits, newest first (GET /api/visits?offset=0&limit=20, or ?before=12 for the ones older than a visit, wherever it is in the list by now)
 	void handleVisitsGet(AsyncWebServerRequest *request) {
 		// Validate CORS
 		if (!ensureCorsAllowed(request)) {
@@ -59,25 +64,24 @@ namespace {
 		}
 
 		// Read the page
+		uint32_t beforeId = 0;
 		uint32_t offset = 0;
 		uint32_t limit = 0;
-		if (!readPage(request, offset, limit)) {
+		if (!readPage(request, beforeId, offset, limit)) {
 			return;
 		}
 
 		// Copy the visits of the page
 		VisitEntry entries[PAGE_SIZE_MAX];
-		size_t count = 0;
-		size_t total = 0;
-		copyVisitPage(offset, limit, entries, count, total);
+		const VisitPage page = copyVisitPage(beforeId, offset, limit, entries);
 
 		// Send them with the total, so the web app knows when there are more
 		JsonDocument doc;
 		JsonObject data = doc.to<JsonObject>();
-		data["total"] = total;
-		data["offset"] = offset;
+		data["total"] = page.total;
+		data["offset"] = page.offset;
 		JsonArray visits = data["visits"].to<JsonArray>();
-		for (size_t index = 0; index < count; index++) {
+		for (size_t index = 0; index < page.count; index++) {
 			writeVisitToJson(visits.add<JsonObject>(), entries[index]);
 		}
 		sendSuccessResponse(request, 200, &doc);
@@ -97,21 +101,23 @@ namespace {
 			return;
 		}
 
-		// Find its file
-		const char *thumbnailText = getQueryValue(request, "thumbnail");
-		const bool isThumbnail = thumbnailText != nullptr && strcmp(thumbnailText, "1") == 0;
-		char path[VISIT_PATH_SIZE];
+		// Without a card there is nothing to send
 		if (!isStorageAvailable()) {
 			sendErrorResponse(request, 503, "storage_unavailable", "No microSD card");
 			return;
 		}
-		if (!findVisitPath(id, isThumbnail, path, sizeof(path)) || !SD_MMC.exists(path)) {
+
+		// Open its photo, or its small picture
+		const char *thumbnailText = getQueryValue(request, "thumbnail");
+		const bool isThumbnail = thumbnailText != nullptr && strcmp(thumbnailText, "1") == 0;
+		File file = openVisitFile(id, isThumbnail);
+		if (!file) {
 			sendErrorResponse(request, 404, "visit_not_found", "Visit not found");
 			return;
 		}
 
-		// Send it from the card (a number is never given twice, so the browser can keep the file)
-		AsyncWebServerResponse *response = request->beginResponse(SD_MMC, path, "image/jpeg");
+		// Send it from the card (a number is never given twice, so the browser can keep the file: never an error, which would hide the picture for a year)
+		AsyncWebServerResponse *response = request->beginResponse(file, String(file.name()), "image/jpeg");
 		response->addHeader("Cache-Control", "private, max-age=31536000, immutable");
 		request->send(response);
 	}

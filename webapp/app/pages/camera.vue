@@ -90,12 +90,12 @@ function formatCooldown(seconds) {
     return t('pages.camera.detection.cooldown.hours', { count: seconds / 3600 });
 }
 
-// Read the camera (once: the store keeps it across pages), and the settings each time the page opens (the form starts from what the device has)
+// Read the camera (once it works: the store keeps it across pages, but a camera that didn't start may work after a restart), and the settings each time the page opens (the form starts from what the device has)
 const readDevice = async () => {
     try {
         setBusy(true, { label: t('common.syncingDevice') });
         await Promise.all([
-            globalStore.value.cameraLoaded ? Promise.resolve() : loadCamera(),
+            globalStore.value.cameraLoaded && camera.value.available ? Promise.resolve() : loadCamera(),
             loadSettings()
         ]);
     } catch (error) {
@@ -198,7 +198,14 @@ definePageMeta({
         <LoadingStateCard v-else-if="!globalStore.cameraLoaded" :title="t('common.syncingDevice')" />
 
         <!-- The sensor didn't start on the device: no snapshot, and no visit to detect -->
-        <EmptyStateCard v-else-if="!camera.available" :icon="CameraOff01Icon" :title="t('pages.camera.unavailableTitle')" :description="t('pages.camera.unavailableDescription')" />
+        <EmptyStateCard v-else-if="!camera.available" :icon="CameraOff01Icon" :title="t('pages.camera.unavailableTitle')" :description="t('pages.camera.unavailableDescription')">
+            <template #action>
+                <Button variant="primary" @click="readDevice">
+                    <HugeiconsIcon :icon="RefreshIcon" class="size-4" />
+                    {{ t('pages.camera.loadRetryAction') }}
+                </Button>
+            </template>
+        </EmptyStateCard>
 
         <template v-else>
             <!-- Last snapshot, or a placeholder before the first one (a live look inside the birdhouse: the visit photos are on the Visits page) -->

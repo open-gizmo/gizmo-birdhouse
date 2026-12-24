@@ -236,7 +236,7 @@ The firmware is split into focused modules under `microcontroller/src/`:
 
 - 📷 `camera/` starts the sensor and takes snapshots (`camera.*`), with the resolutions and the reading of the request options kept hardware-free in `capture_options.*`. The pins are in `camera_pins.h`.
 - 🐦 `detection/` watches the camera (`detection.*`), with the comparison of the frames kept hardware-free in `motion_detector.*`.
-- 💾 `visits/` keeps the visits on the card (`visit_store.*`), with their file names (`visit_files.*`) and the list in memory (`visit_index.*`) hardware-free.
+- 💾 `visits/` keeps the visits on the card (`visit_store.*`), with their file names (`visit_files.*`), the list in memory (`visit_index.*`) and the choice of the visits that make room for a new one (`visit_room.*`) hardware-free.
 - 💾 `storage/` saves the settings with `Preferences`.
 - 🕒 `clock/` sets the time from the internet.
 - ⚙️ `config/` holds the project name, the shared web server, and the settings of the detection (`birdhouse_settings.*`, hardware-free).
@@ -248,21 +248,23 @@ The firmware is split into focused modules under `microcontroller/src/`:
 ### 🐦 Visit detection
 
 - Every 700 ms, the firmware takes a QVGA frame and decodes it at 1/8 (40 × 30 pixels, in gray).
-- Each pixel is compared with the background, after taking out the change of the whole picture (so the light of the day isn't a visit). A visit is when enough pixels changed enough: 12% by more than 40 levels (low), 6% by more than 30 (medium), 3% by more than 20 (high).
+- Each pixel is compared with the background, after taking out the change most of the picture has in common, its median (so the light of the day isn't a visit, and a bird that fills half of the picture still is). A visit is when enough pixels changed enough: 12% by more than 40 levels (low), 6% by more than 30 (medium), 3% by more than 20 (high).
 - The background follows slow changes: a quarter of each still frame blends in, and a sixteenth of a frame with motion, so a bird that settles in stops being motion after a while.
 - After a visit photo, the next one waits for the cooldown (30 s by default).
-- While a live snapshot holds the camera, the detection skips its frame.
+- While a live snapshot holds the camera, the detection skips its frame. A live snapshot waits up to half a second for a detection frame to finish.
+- When the camera stops sending frames, the detection reads as paused, and tries again every 10 seconds.
 
 ### 💾 Visits on the card
 
 - Each visit is `/visits/<number>_<time>.jpg` (the time in seconds since 1970, 0 when the clock wasn't set), and its small picture `/visits/thumbs/<number>_<time>.jpg`. Other files on the card are left alone.
 - Visit numbers are never given twice: the last one is kept in the flash, so the browser can keep the photos.
-- Before each photo, the oldest visits go until there is room for it and 4 MB more, and the list holds 1000 visits at most.
-- **Delete all visits** renames the folder at once, and the detection task removes its files in the background.
+- Before each photo, the oldest visits go until there is room for it and 4 MB more, and the list holds 1000 visits at most. When other files fill the card, so that deleting visits wouldn't make enough room, the visits stay and the photo isn't saved.
+- **Delete all visits** renames the folder at once, and the detection task removes its files in the background, a few at a time so it keeps watching. Files that aren't visits go back to the new folder.
+- A photo left empty by a power cut is removed at the next start.
 
 ### 🧪 Tests
 
-The hardware-free logic (the snapshot options, the motion detector, the visit file names and list, the settings and the guide for agents) is tested on your computer, no board needed:
+The hardware-free logic (the snapshot options, the motion detector, the visit file names, list and room on the card, the settings and the guide for agents) is tested on your computer, no board needed:
 
 ```bash
 cd microcontroller
@@ -284,7 +286,7 @@ Logging, the web API helpers, the device API and the whole Wi-Fi setup (connecti
 
 ### 🌐 Web App Overview
 
-- **Visits** (the home page): what the birdhouse is doing (watching, off, no card), the last visit and the space on the card, then the visits newest first. Open one to see its photo, save it as a JPEG or delete it; **Delete all visits** empties the card.
+- **Visits** (the home page): what the birdhouse is doing (watching, off, no card), the last visit and the space on the card, then the visits newest first, read again each time you come back to the page. Open one to see its photo, save it as a JPEG or delete it; **Delete all visits** empties the card.
 - **Camera**: a snapshot right now, at the resolution and quality you choose, with the flash; below it, switch the visit photos on or off, and choose the sensitivity, the wait between photos, the resolution of the photos and the flash.
 - **Device**: the device card of gizmo-common (name, firmware, uptime, memory, network, restart, forget network), and **Reset saved settings**.
 - **Wi-Fi**: the network setup of gizmo-common.
@@ -330,8 +332,8 @@ The birdhouse answers on `http://gizmo-birdhouse.local` (or its IP address) on y
 
 | Request | Response |
 | --- | --- |
-| `GET /api/status` | JSON with the detection (`enabled`, `active`), the card (`available`, `totalBytes`, `usedBytes`), `visitCount`, `lastVisit` and `clockSet` |
-| `GET /api/visits?offset=0&limit=20` | JSON with the visits, newest first (`id`, `timestamp` in seconds or `null`, `sizeBytes`), and their `total` (`limit` up to 50) |
+| `GET /api/status` | JSON with the detection (`enabled`, `active`), the card (`available`, `saveFailed` when the last photo couldn't be saved, `totalBytes`, `usedBytes`), `visitCount`, `lastVisit` and `clockSet` |
+| `GET /api/visits?limit=20` | JSON with the visits, newest first (`id`, `timestamp` in seconds or `null`, `sizeBytes`), their `total`, and the `offset` of the first one in the whole list (`limit` up to 50). For the next page, add `before=12` with the `id` of the last visit you have; `offset=20` leaves out the 20 newest ones instead |
 | `GET /api/visits/photo?id=12` | The JPEG of a visit (`&thumbnail=1` for its small picture) |
 | `POST /api/visits/delete` | Deletes a visit: `{ "id": 12 }` |
 | `POST /api/visits/delete-all` | Deletes every visit |
@@ -358,7 +360,7 @@ The device is configured through its embedded web UI and local network flow.
 1. The ESP32-CAM starts in access point mode on first boot, as the `Gizmo-Birdhouse` network.
 2. The web app lets you pick the Wi-Fi network and enter its password from your phone.
 3. The firmware saves the network and reuses it after reboot, and sets its clock from the internet.
-4. At `gizmo-birdhouse.local`, the Visits page shows the visits as they come, and the Camera page sets how they are photographed.
+4. At `gizmo-birdhouse.local`, the Visits page shows the visits each time you open it or come back to it, and the Camera page sets how they are photographed.
 
 ### Key Files
 
@@ -385,6 +387,7 @@ The workflow only runs on `main`, and needs these secrets, on the repository or 
 ## 🧰 Troubleshooting
 
 - The Visits tab says "No microSD card": check the card is FAT32 (cards over 32 GB come as exFAT) and fully inserted, then press RST. The card is only read at boot.
+- The Visits tab says "The last photo wasn't saved": the card is full of other files, worn out, or locked. Try another card, or format it as FAT32 on a computer (this deletes its photos), then press RST. The message goes away with the next photo saved.
 - Visits have no date: the birdhouse sets its clock from the internet, so it needs a network that reaches it. Visits taken before that show their number instead.
 - Too many visits with no bird (a moving shadow, leaves at the entrance): lower the sensitivity in the Camera tab, or point the camera away from the entrance hole's sunlight.
 - Small birds are missed: raise the sensitivity, or move the camera closer to where they land.

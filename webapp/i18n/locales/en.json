@@ -71,6 +71,8 @@
             "unknownTime": "Visit {id}, time unknown",
             "noCardTitle": "No microSD card",
             "noCardDescription": "The birdhouse saves the photo of each visit on a microSD card. Insert one in the slot of the ESP32-CAM, then restart the device.",
+            "saveFailedTitle": "The last photo wasn't saved",
+            "saveFailedDescription": "The microSD card is full, worn out or locked. Try another one, or format it as FAT32 on a computer (this deletes its photos), then restart the device.",
             "emptyTitle": "No visits yet",
             "emptyDescription": "When a bird comes in, the birdhouse takes its photo and it shows up here.",
             "listLabel": "Visits, newest first",

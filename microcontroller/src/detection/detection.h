@@ -5,7 +5,7 @@
 
 // What the visit detection is doing
 struct DetectionStatus {
-	bool isActive; // Watching for birds: switched on, with a camera and a card to save the photos on
+	bool isActive; // Watching for birds: switched on, with a camera that gives frames and a card to save the photos on
 	uint32_t lastMotionPercent; // How much of the picture changed in the last frame, from 0 to 100
 };
 

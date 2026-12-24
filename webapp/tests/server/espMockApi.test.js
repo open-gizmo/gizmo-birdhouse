@@ -136,7 +136,7 @@ describe('mock status', () => {
         const { statusCode, response } = await callHandler(getStatus);
         expect(statusCode).toBe(200);
         expect(response.data.detection).toMatchObject({ enabled: true, active: true });
-        expect(response.data.storage.available).toBe(true);
+        expect(response.data.storage).toMatchObject({ available: true, saveFailed: false });
         expect(response.data.storage.usedBytes).toBeLessThan(response.data.storage.totalBytes);
         expect(response.data.visitCount).toBe(getEspMockState().birdhouse.visits.length);
         expect(response.data.lastVisit.id).toBe(getEspMockState().birdhouse.visits.at(-1).id);
@@ -164,6 +164,20 @@ describe('mock visits', () => {
         expect(response.data.visits.map(visit => visit.id)).toEqual([visits.at(-2).id, visits.at(-3).id]);
     });
 
+    // The next page goes on from the last visit read: a page counted from the top skips one for each visit deleted meanwhile, and repeats one for each new visit
+    it('lists the visits older than one of them', async () => {
+        const state = getEspMockState();
+        const { response } = await callHandler(getVisits, buildEvent('/api/visits?before=6&limit=2'));
+        expect(response.data.visits.map(visit => visit.id)).toEqual([5, 4]);
+        expect(response.data).toMatchObject({ total: state.birdhouse.visits.length, offset: 3 });
+
+        // Expect the same page once the visit itself is gone
+        state.birdhouse.visits = state.birdhouse.visits.filter(visit => visit.id !== 6);
+        const again = await callHandler(getVisits, buildEvent('/api/visits?before=6&limit=2'));
+        expect(again.response.data.visits.map(visit => visit.id)).toEqual([5, 4]);
+        expect(again.response.data.offset).toBe(2);
+    });
+
     // A visit taken before the clock was set has no time
     it('sends a missing time as null', async () => {
         getEspMockState().birdhouse.visits.at(-1).timestamp = 0;
@@ -172,7 +186,7 @@ describe('mock visits', () => {
     });
 
     // Every refused page answers the error of the firmware
-    it.each(['offset=-1', 'offset=1.5', 'limit=0', 'limit=51', 'limit=abc'])('refuses %s', async query => {
+    it.each(['before=0', 'before=abc', 'offset=-1', 'offset=1.5', 'limit=0', 'limit=51', 'limit=abc'])('refuses %s', async query => {
         const { statusCode, response } = await callHandler(getVisits, buildEvent(`/api/visits?${query}`));
         expect(statusCode).toBe(400);
         expect(response.errorId).toBe('invalid_page');
