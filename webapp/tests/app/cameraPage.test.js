@@ -173,6 +173,16 @@ describe('camera page', () => {
         expect(wrapper.find('form').exists()).toBe(false);
     });
 
+    // The page kept a camera that didn't start until the app was closed, even after the restart it asks for
+    it('finds the camera again once it works', async () => {
+        camera.available = false;
+        const wrapper = await mountSuspended(CameraPage);
+        await vi.waitFor(() => expect(wrapper.text()).toContain('Camera not found'));
+        camera.available = true;
+        await wrapper.findAll('button').find(button => button.text().includes('Try again')).trigger('click');
+        await vi.waitFor(() => expect(wrapper.text()).toContain('Take snapshot'));
+    });
+
     // The form starts from the settings of the device, with the long waits in hours
     it('shows the settings of the device', async () => {
         settings.sensitivity = 'high';

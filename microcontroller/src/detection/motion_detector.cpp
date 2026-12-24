@@ -11,13 +11,28 @@ namespace {
 	// Half of each frame while warming up, so the background catches up with the exposure quickly
 	constexpr uint16_t WARMUP_BLEND_WEIGHT = 2;
 
-	// Average brightness of a frame
-	int32_t getAverage(const uint8_t *pixels, size_t pixelCount) {
-		uint32_t sum = 0;
+	// Differences between two pixels, from -255 to 255
+	constexpr int32_t MAX_DIFFERENCE = 255;
+	constexpr size_t DIFFERENCE_COUNT = 2 * MAX_DIFFERENCE + 1;
+
+	// Change of brightness of the whole picture: the median of the changes of its pixels (their average would move with a big bird, and hide it)
+	int32_t getBrightnessShift(const uint8_t *frame, const uint8_t *background, size_t pixelCount) {
+		// Count the pixels of each difference
+		uint16_t pixelsByDifference[DIFFERENCE_COUNT] = {};
 		for (size_t index = 0; index < pixelCount; index++) {
-			sum += pixels[index];
+			pixelsByDifference[static_cast<int32_t>(frame[index]) - background[index] + MAX_DIFFERENCE]++;
 		}
-		return static_cast<int32_t>(sum / pixelCount);
+
+		// Find the difference half of the pixels are under
+		size_t passedPixels = 0;
+		int32_t difference = -MAX_DIFFERENCE;
+		for (; difference < MAX_DIFFERENCE; difference++) {
+			passedPixels += pixelsByDifference[difference + MAX_DIFFERENCE];
+			if (passedPixels * 2 > pixelCount) {
+				break;
+			}
+		}
+		return difference;
 	}
 
 	// Blend a frame into the background, with the given weight (the background keeps weight - 1 parts)
@@ -60,7 +75,7 @@ MotionResult MotionDetector::update(const uint8_t *frame, uint16_t frameWidth, u
 
 	// Remove the change of the whole picture first (a cloud, the sensor's exposure): only what changes against the rest counts
 	const size_t pixelCount = static_cast<size_t>(width) * height;
-	const int32_t brightnessShift = getAverage(frame, pixelCount) - getAverage(background, pixelCount);
+	const int32_t brightnessShift = getBrightnessShift(frame, background, pixelCount);
 
 	// Count the pixels that changed more than the threshold
 	size_t changedPixels = 0;

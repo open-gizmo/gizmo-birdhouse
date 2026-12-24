@@ -81,6 +81,45 @@ void test_stops_at_the_limit() {
 	TEST_ASSERT_EQUAL_UINT32(MAX_VISITS + 1, visitIndex.getNewest(0).id);
 }
 
+// A card with more visits than the list takes kept the ones it listed first, and left out the newest
+void test_keeps_the_newest_visits_of_a_fuller_card() {
+	for (uint32_t id = 1; id <= MAX_VISITS; id++) {
+		TEST_ASSERT_TRUE(visitIndex.addNewest(makeVisit(id)));
+	}
+	TEST_ASSERT_FALSE(visitIndex.addNewest(makeVisit(MAX_VISITS + 5)));
+	TEST_ASSERT_EQUAL_UINT(MAX_VISITS, visitIndex.count());
+	TEST_ASSERT_EQUAL_UINT32(MAX_VISITS + 5, visitIndex.getNewest(0).id);
+	TEST_ASSERT_EQUAL_UINT32(2, visitIndex.getOldest().id);
+
+	// An older visit is left out, and so is a number already there
+	TEST_ASSERT_FALSE(visitIndex.addNewest(makeVisit(1)));
+	TEST_ASSERT_FALSE(visitIndex.addNewest(makeVisit(MAX_VISITS)));
+	TEST_ASSERT_EQUAL_UINT(MAX_VISITS, visitIndex.count());
+	TEST_ASSERT_EQUAL_UINT32(2, visitIndex.getOldest().id);
+}
+
+// The visits older than one are found from its number, even after newer ones came in or it was deleted
+void test_counts_the_visits_from_a_number_on() {
+	const uint32_t ids[] = { 2, 4, 6, 8 };
+	for (uint32_t id : ids) {
+		visitIndex.add(makeVisit(id));
+	}
+	TEST_ASSERT_EQUAL_UINT(2, visitIndex.countFrom(6));
+	TEST_ASSERT_EQUAL_UINT32(4, visitIndex.getNewest(visitIndex.countFrom(6)).id);
+	TEST_ASSERT_EQUAL_UINT(2, visitIndex.countFrom(5));
+	TEST_ASSERT_EQUAL_UINT(0, visitIndex.countFrom(9));
+	TEST_ASSERT_EQUAL_UINT(4, visitIndex.countFrom(1));
+}
+
+// The size of every photo adds up, past what 32 bits hold
+void test_adds_up_the_photos() {
+	TEST_ASSERT_EQUAL_UINT64(0, visitIndex.getTotalBytes());
+	visitIndex.add({ 1, 0, 3000000000 });
+	visitIndex.add({ 2, 0, 3000000000 });
+	TEST_ASSERT_EQUAL_UINT64(6000000000, visitIndex.getTotalBytes());
+	TEST_ASSERT_EQUAL_UINT32(2, visitIndex.getOldest(1).id);
+}
+
 // A number is never given twice: not after the newest visit is deleted, and not after the card is emptied
 void test_never_gives_a_number_twice() {
 	TEST_ASSERT_EQUAL_UINT32(1, visitIndex.getNextId(0));
@@ -105,6 +144,9 @@ int main() {
 	RUN_TEST(test_finds_visits);
 	RUN_TEST(test_removes_visits);
 	RUN_TEST(test_stops_at_the_limit);
+	RUN_TEST(test_keeps_the_newest_visits_of_a_fuller_card);
+	RUN_TEST(test_counts_the_visits_from_a_number_on);
+	RUN_TEST(test_adds_up_the_photos);
 	RUN_TEST(test_never_gives_a_number_twice);
 	return UNITY_END();
 }

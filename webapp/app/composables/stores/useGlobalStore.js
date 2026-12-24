@@ -33,8 +33,9 @@ export const useGlobalStore = () => useState('global', () => ({
     // What the birdhouse is doing (GET /api/status), or null before it's read
     status: null,
 
-    // Visits read so far, newest first, and how many there are on the card
+    // Visits read so far, newest first, whether there are older ones to read, and how many there are on the card
     visits: [],
+    hasMoreVisits: false,
     visitTotal: 0,
     visitsLoaded: false,
     visitsLoadFailed: false,

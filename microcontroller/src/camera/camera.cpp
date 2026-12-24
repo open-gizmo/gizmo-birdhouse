@@ -38,13 +38,19 @@ namespace {
 	constexpr uint8_t SETTINGS_CHANGE_FRAMES = 3;
 	constexpr uint8_t FLASH_FRAMES = 2;
 
+	// Longest a live snapshot waits for the detection to give the camera back: it holds it for a moment more than once a second, too often to answer that the camera is busy (a visit photo takes longer, and still answers busy)
+	constexpr uint32_t DETECTION_WAIT_MS = 500;
+
 	// State of the camera (written in setup, then only by the holder of the snapshot)
 	CameraInfo cameraInfo = { false, "unknown", UXGA_RESOLUTION_INDEX };
 	size_t currentResolutionIndex = UXGA_RESOLUTION_INDEX;
 	uint8_t currentQuality = JPEG_QUALITY_DEFAULT;
 
-	// Whether a snapshot is being taken or sent (the web server takes it, and the response gives it back once sent)
-	std::atomic<bool> isSnapshotHeld(false);
+	// Who is taking or sending a snapshot (the web server takes it, and the response gives it back once sent)
+	std::atomic<SnapshotUser> snapshotHolder(SnapshotUser::Nobody);
+
+	// Whether the sensor gave no frame the last time (it stopped answering, or its ribbon cable came loose)
+	std::atomic<bool> isSensorSilent(false);
 
 	// Start the sensor with frame buffers sized for a resolution
 	esp_err_t initSensor(framesize_t frameSize) {
@@ -137,14 +143,32 @@ namespace {
 		return true;
 	}
 
-	// Throw away frames that are stale or taken with the old settings
-	void discardFrames(uint8_t count) {
-		for (uint8_t index = 0; index < count; index++) {
-			camera_fb_t *frame = esp_camera_fb_get();
-			if (frame != nullptr) {
-				esp_camera_fb_return(frame);
+	// Take the camera, unless another snapshot holds it
+	bool holdCamera(SnapshotUser user) {
+		const uint32_t startedAt = millis();
+		SnapshotUser holder = SnapshotUser::Nobody;
+		while (!snapshotHolder.compare_exchange_strong(holder, user)) {
+			// Wait only for a frame of the detection: a snapshot being sent needs this same task to finish, and a silent sensor keeps the detection waiting for seconds
+			if (user != SnapshotUser::WebServer || holder != SnapshotUser::Detection || isSensorSilent || millis() - startedAt >= DETECTION_WAIT_MS) {
+				return false;
 			}
+			delay(10);
+			holder = SnapshotUser::Nobody;
 		}
+		return true;
+	}
+
+	// Take a frame after throwing away the ones that are stale or taken with the old settings (nullptr when the sensor gives none)
+	camera_fb_t *takeFrame(uint8_t framesToDiscard) {
+		camera_fb_t *frame = esp_camera_fb_get();
+		for (uint8_t index = 0; index < framesToDiscard && frame != nullptr; index++) {
+			esp_camera_fb_return(frame);
+			frame = esp_camera_fb_get();
+		}
+
+		// Stop at the first missing frame: the driver waits 4 s for each one, and the watchdog restarts the board when the web server doesn't answer for 5 s
+		isSensorSilent = frame == nullptr;
+		return frame;
 	}
 
 	// Apply the resolution and quality of a snapshot, returning how many frames to throw away before it
@@ -207,15 +231,14 @@ CameraInfo getCameraInfo() {
 }
 
 // Take a snapshot
-SnapshotResult takeSnapshot(const CaptureOptions &options, camera_fb_t *&frame, uint32_t &captureTimeMs, bool shouldLog) {
+SnapshotResult takeSnapshot(SnapshotUser user, const CaptureOptions &options, camera_fb_t *&frame, uint32_t &captureTimeMs) {
 	// Nothing to take without a sensor
 	if (!cameraInfo.isAvailable) {
 		return SnapshotResult::Unavailable;
 	}
 
 	// Take the camera, unless another snapshot holds it
-	bool wasHeld = false;
-	if (!isSnapshotHeld.compare_exchange_strong(wasHeld, true)) {
+	if (!holdCamera(user)) {
 		return SnapshotResult::Busy;
 	}
 
@@ -231,8 +254,7 @@ SnapshotResult takeSnapshot(const CaptureOptions &options, camera_fb_t *&frame, 
 	}
 
 	// Throw away the stale frames, then take the snapshot
-	discardFrames(framesToDiscard);
-	frame = esp_camera_fb_get();
+	frame = takeFrame(framesToDiscard);
 
 	// Turn the flash LED off
 	if (options.useFlash) {
@@ -241,13 +263,13 @@ SnapshotResult takeSnapshot(const CaptureOptions &options, camera_fb_t *&frame, 
 
 	// Give the camera back if the sensor gave no frame
 	if (frame == nullptr) {
-		isSnapshotHeld = false;
+		snapshotHolder = SnapshotUser::Nobody;
 		return SnapshotResult::Failed;
 	}
 
 	// Return the snapshot, held until it's released
 	captureTimeMs = millis() - startedAt;
-	if (shouldLog) {
+	if (user == SnapshotUser::WebServer) {
 		printLogfln("Snapshot: %ux%u, %u bytes, %lu ms", frame->width, frame->height, frame->len, static_cast<unsigned long>(captureTimeMs));
 	}
 	return SnapshotResult::Ok;
@@ -258,5 +280,5 @@ void releaseSnapshot(camera_fb_t *frame) {
 	if (frame != nullptr) {
 		esp_camera_fb_return(frame);
 	}
-	isSnapshotHeld = false;
+	snapshotHolder = SnapshotUser::Nobody;
 }

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import Alert02Icon from '@hugeicons/core-free-icons/Alert02Icon';
 import BirdIcon from '@hugeicons/core-free-icons/BirdIcon';
 import Cancel01Icon from '@hugeicons/core-free-icons/Cancel01Icon';
@@ -31,8 +31,8 @@ const openVisit = ref(null); // Visit shown in the photo dialog, or null
 // What the birdhouse is doing, and the visits read so far
 const status = computed(() => globalStore.value.status);
 const visits = computed(() => globalStore.value.visits);
-const hasMoreVisits = computed(() => visits.value.length < globalStore.value.visitTotal);
 const isStorageAvailable = computed(() => Boolean(status.value?.storage?.available));
+const hasSaveFailed = computed(() => isStorageAvailable.value && Boolean(status.value.storage.saveFailed));
 
 // State of the detection, in a word: watching, off, or paused for a missing card
 const detectionLabel = computed(() => {
@@ -65,6 +65,9 @@ const statusHint = computed(() => {
 // Time of a visit in the phone's time zone, or its number when the device's clock wasn't set
 const describeVisitTime = visit => formatVisitTime({ timestamp: visit.timestamp, locale: locale.value }) || t('pages.visits.unknownTime', { id: visit.id });
 
+// Description of a picture for screen readers: the sentence around the time only fits a visit that has one
+const describeVisitPicture = ({ visit, key }) => visit.timestamp ? t(key, { time: describeVisitTime(visit) }) : describeVisitTime(visit);
+
 // Details of the visit in the dialog: its time and the size of its photo
 const openVisitDetails = computed(() => {
     if (!openVisit.value) return '';
@@ -84,6 +87,16 @@ const readVisits = async () => {
     }
 };
 
+// Read the visits again when the user comes back to the page (a phone keeps it open in the background for days), without a word if the device doesn't answer: the visits already shown stay
+const handleVisibilityChange = async () => {
+    if (document.visibilityState !== 'visible') return;
+    try {
+        await loadVisits();
+    } catch (error) {
+        handleBackendErrors({ error, defaultMessage: t('app.loadError') });
+    }
+};
+
 // Read the next page of visits
 const handleLoadMore = async () => {
     try {
@@ -100,7 +113,7 @@ const handleLoadMore = async () => {
 const handleSavePress = () => {
     if (!openVisit.value) return;
     const link = document.createElement('a');
-    link.href = buildVisitPhotoUrl({ id: openVisit.value.id });
+    link.href = buildVisitPhotoUrl({ visit: openVisit.value });
     link.download = buildVisitFileName(openVisit.value);
     link.click();
 };
@@ -164,8 +177,14 @@ const handleDeleteAllPress = () => {
     });
 };
 
-// Read the visits each time the page opens (a bird may have come by meanwhile)
-onMounted(readVisits);
+// Read the visits each time the page opens, and each time the user comes back to it (a bird may have come by meanwhile)
+onMounted(() => {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    readVisits();
+});
+
+// Stop listening once the page closes
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', handleVisibilityChange));
 
 // Page metadata
 definePageMeta({
@@ -196,6 +215,9 @@ definePageMeta({
                 <ListRow :label="t('pages.visits.storage.label')" :icon="SdCardIcon" :value="storageLabel" wrap-value />
             </ListGroup>
 
+            <!-- The last photo couldn't be saved: say it, or it looks like no bird came by -->
+            <EmptyStateCard v-if="hasSaveFailed" :icon="Alert02Icon" :title="t('pages.visits.saveFailedTitle')" :description="t('pages.visits.saveFailedDescription')" />
+
             <!-- No card: the visits can't be saved -->
             <EmptyStateCard v-if="!isStorageAvailable" :icon="SdCardIcon" :title="t('pages.visits.noCardTitle')" :description="t('pages.visits.noCardDescription')" />
 
@@ -207,12 +229,12 @@ definePageMeta({
                 <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3" :aria-label="t('pages.visits.listLabel')">
                     <li v-for="visit in visits" :key="visit.id">
                         <button type="button" class="group block w-full overflow-hidden rounded-xl border border-border bg-card text-left shadow-elevated-sm transition-[translate,box-shadow] ease-spring hover:-translate-y-0.5 hover:shadow-elevated-md focus-visible:outline-2 focus-visible:outline-primary" @click="openVisit = visit">
-                            <img :src="buildVisitPhotoUrl({ id: visit.id, isThumbnail: true })" :alt="t('pages.visits.thumbnailAlt', { time: describeVisitTime(visit) })" loading="lazy" decoding="async" width="320" height="240" class="block aspect-4/3 h-auto w-full bg-muted object-cover">
+                            <img :src="buildVisitPhotoUrl({ visit, isThumbnail: true })" :alt="describeVisitPicture({ visit, key: 'pages.visits.thumbnailAlt' })" loading="lazy" decoding="async" width="320" height="240" class="block aspect-4/3 h-auto w-full bg-muted object-cover">
                             <span class="block truncate px-3 py-2 text-xs text-muted-foreground">{{ describeVisitTime(visit) }}</span>
                         </button>
                     </li>
                 </ul>
-                <LoadMoreButton v-if="hasMoreVisits" :busy="isLoadingMore" :text="t('pages.visits.loadMore')" @load-more="handleLoadMore" />
+                <LoadMoreButton v-if="globalStore.hasMoreVisits" :busy="isLoadingMore" :text="t('pages.visits.loadMore')" @load-more="handleLoadMore" />
             </template>
 
             <!-- Remove every visit -->
@@ -223,7 +245,7 @@ definePageMeta({
 
         <!-- Photo of a visit -->
         <ResponsiveDialog :open="openVisit !== null" :title="openVisit ? t('pages.visits.photoTitle', { id: openVisit.id }) : ''" :description="openVisitDetails" size="lg" @update:open="open => { if (!open) openVisit = null; }">
-            <img v-if="openVisit" :src="buildVisitPhotoUrl({ id: openVisit.id })" :alt="t('pages.visits.photoAlt', { time: describeVisitTime(openVisit) })" class="block h-auto w-full rounded-lg bg-muted">
+            <img v-if="openVisit" :src="buildVisitPhotoUrl({ visit: openVisit })" :alt="describeVisitPicture({ visit: openVisit, key: 'pages.visits.photoAlt' })" class="block h-auto w-full rounded-lg bg-muted">
             <template #footer>
                 <Button variant="primary" @click="handleSavePress">
                     <HugeiconsIcon :icon="Download04Icon" class="size-4" />

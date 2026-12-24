@@ -16,7 +16,7 @@ A birdhouse camera on the local network: an ESP32-CAM with an OV2640 sensor and 
 The birdhouse answers plain HTTP requests on the local network:
 
 - `GET http://{host}/api/status` returns what the birdhouse is doing as JSON: the visit detection, the microSD card, the number of visits and the last one.
-- `GET http://{host}/api/visits` returns the visits as JSON, newest first, with their `total`. The query takes `offset` and `limit` (20 by default, up to 50).
+- `GET http://{host}/api/visits` returns the visits as JSON, newest first, with their `total`. The query takes `limit` (20 by default, up to 50), and `before=12` for the visits older than visit 12 (or `offset`, to leave out the newest ones).
 - `GET http://{host}/api/visits/photo?id=12` returns the JPEG of a visit; add `&thumbnail=1` for the small picture of the moment the bird was seen.
 - `GET http://{host}/api/capture` takes a new photo right now and returns it as a JPEG. The query takes `resolution` (`QQVGA`, `QVGA`, `CIF`, `VGA`, `SVGA`, `XGA`, `HD`, `SXGA`, `UXGA`), `quality` (4 to 63, lower is sharper) and `flash` (`1` or `0`).
 - `GET http://{host}/api/settings` returns the settings of the visit detection as JSON.
@@ -34,7 +34,7 @@ curl -o visit.jpg "http://{host}/api/visits/photo?id=12"
 - A photo of a visit never changes, so it can be kept; a visit can be deleted by its owner, and then answers `visit_not_found`.
 - `/api/capture` shows the inside of the birdhouse right now. Its light is dim: turn the flash on only when the photo comes back dark, since it can scare a bird that is nesting.
 - The camera takes one photo at a time. A busy camera answers an error (`camera_busy`), for example while it photographs a visit: wait a moment and try again.
-- `storage_unavailable` means there is no microSD card: the visits can't be read, but `/api/capture` still works.
+- Without a microSD card, the list of visits is empty: before saying that no bird came by, check `storage` in `/api/status`. `available` is `false` without a card (and the photos answer `storage_unavailable`), and `saveFailed` is `true` when the card couldn't save the last visit. `/api/capture` still works.
 - Errors of the API are JSON: `{ "errorId": "visit_not_found", "errorMessage": "...", "data": null }`.
 - The birdhouse only answers on its local network, and without authentication: anyone on that network can see its photos.
 )";

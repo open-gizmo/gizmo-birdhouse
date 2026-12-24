@@ -13,7 +13,10 @@ namespace {
 	// Time between two frames of the detection (a bird stays at the entrance for a few seconds)
 	constexpr uint32_t DETECTION_INTERVAL_MS = 700;
 
-	// Time between two cleanups of the visits deleted all at once
+	// Time before looking at the camera again after it gave no frame (it takes seconds to find out, and a live snapshot needs the camera to say what's wrong)
+	constexpr uint32_t CAMERA_RETRY_MS = 10000;
+
+	// Time between two cleanups of the visits deleted all at once, when there is nothing more to remove
 	constexpr uint32_t PURGE_INTERVAL_MS = 30000;
 
 	// The detection frames: QVGA (320 x 240), decoded at 1/8 into 40 x 30 pixels, with a quality that keeps them small (they are also the small pictures of the visits)
@@ -71,7 +74,7 @@ namespace {
 		const CaptureOptions options = { settings.photoResolutionIndex, JPEG_QUALITY_DEFAULT, settings.useFlash };
 		camera_fb_t *photo = nullptr;
 		uint32_t captureTimeMs = 0;
-		if (takeSnapshot(options, photo, captureTimeMs, false) != SnapshotResult::Ok) {
+		if (takeSnapshot(SnapshotUser::Detection, options, photo, captureTimeMs) != SnapshotResult::Ok) {
 			return;
 		}
 
@@ -90,15 +93,20 @@ namespace {
 		}
 	}
 
+	// Stop watching until the camera is looked at again (the web app says the detection is off or paused), and learn the background again then
+	void pauseDetection() {
+		isActive = false;
+		lastMotionPercent = 0;
+		detector->reset();
+	}
+
 	// Look at one frame, and save a visit when a bird came in
 	void runDetectionStep() {
 		// Watch only when switched on, with a camera and a card to save the photos on
 		const BirdhouseSettings settings = getSettings();
 		const bool canDetect = settings.isDetectionEnabled && getCameraInfo().isAvailable && isStorageAvailable();
-		isActive = canDetect;
 		if (!canDetect) {
-			detector->reset();
-			lastMotionPercent = 0;
+			pauseDetection();
 			return;
 		}
 
@@ -106,11 +114,18 @@ namespace {
 		const CaptureOptions options = { static_cast<size_t>(findResolutionIndex(DETECTION_RESOLUTION)), DETECTION_QUALITY, false };
 		camera_fb_t *frame = nullptr;
 		uint32_t captureTimeMs = 0;
-		if (takeSnapshot(options, frame, captureTimeMs, false) != SnapshotResult::Ok) {
+		const SnapshotResult snapshotResult = takeSnapshot(SnapshotUser::Detection, options, frame, captureTimeMs);
+		if (snapshotResult == SnapshotResult::Failed) {
+			printLogln("The camera gives no frame: check the ribbon cable of the sensor");
+			pauseDetection();
+			vTaskDelay(pdMS_TO_TICKS(CAMERA_RETRY_MS));
+		}
+		if (snapshotResult != SnapshotResult::Ok) {
 			return;
 		}
 
 		// Compare it with the background
+		isActive = true;
 		uint16_t width = 0;
 		uint16_t height = 0;
 		MotionResult result = { false, 0 };
@@ -139,15 +154,15 @@ namespace {
 		free(thumbnail);
 	}
 
-	// Watch the camera, and clean up the deleted visits now and then
+	// Watch the camera, and clean up the deleted visits a few files at a time (so a bird that comes by meanwhile is still seen)
 	void detectionTask(void *) {
 		uint32_t lastPurgeAtMs = 0;
-		purgeDeletedVisits(); // The visits deleted before a restart
+		bool isPurging = true; // The visits deleted before a restart come first
 		for (;;) {
 			vTaskDelay(pdMS_TO_TICKS(DETECTION_INTERVAL_MS));
 			runDetectionStep();
-			if (millis() - lastPurgeAtMs >= PURGE_INTERVAL_MS) {
-				purgeDeletedVisits();
+			if (isPurging || millis() - lastPurgeAtMs >= PURGE_INTERVAL_MS) {
+				isPurging = purgeDeletedVisits();
 				lastPurgeAtMs = millis();
 			}
 		}
